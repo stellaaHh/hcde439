@@ -1,0 +1,75 @@
+<!-- Use HTML5 for this page. -->
+<!DOCTYPE html>
+<!-- Set the page language. -->
+<html lang="en">
+<!-- Describe the page and load its styles and libraries. -->
+<head>
+  <!-- Use UTF-8 text. -->
+  <meta charset="UTF-8">
+  <!-- Fit the layout to the device width. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Name the browser tab. -->
+  <title>Joystick Sketchpad</title>
+  <!-- Keep the project styles in this file. -->
+  <style>
+    /* Use a plain background and readable type. */
+    body { margin: 16px; background: #f4f4f4; color: #222; font: 16px/1.5 Arial, sans-serif; }
+    /* Keep the controls and canvas together. */
+    main { max-width: 642px; margin: auto; }
+    /* Give the title a modest size. */
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    /* Wrap controls on smaller screens. */
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+    /* Make buttons readable and easy to click. */
+    button { font: inherit; padding: 6px 10px; cursor: pointer; }
+    /* Identify the selected pen color without relying on color alone. */
+    button[aria-pressed="true"] { outline: 2px solid #222; outline-offset: 2px; font-weight: bold; }
+    /* Allow horizontal scrolling without changing the canvas coordinates. */
+    #canvas-holder { overflow-x: auto; border: 1px solid #888; background: white; }
+    /* Remove the inline canvas gap. */
+    canvas { display: block; }
+    /* Keep status lines compact. */
+    .status { margin: 6px 0; }
+  </style>
+  <!-- Load p5 before its serial extension. -->
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.js"></script>
+  <!-- Load the requested Web Serial library. -->
+  <script src="https://unpkg.com/@gohai/p5.webserial@1/libraries/p5.webserial.js"></script>
+  <!-- Run the sketch after the HTML is ready. -->
+  <script src="index.js" defer></script>
+<!-- Finish the page metadata. -->
+</head>
+<!-- Show the sketchpad and instructions. -->
+<body>
+  <!-- Group the project content. -->
+  <main>
+    <!-- Display the project name. -->
+    <h1>Joystick Sketchpad</h1>
+    <!-- Explain the two joystick actions. -->
+    <p>Move to draw. Press the joystick to lift the pen.</p>
+    <!-- Group the connection and drawing controls. -->
+    <div class="controls">
+      <!-- Request a port only when clicked. -->
+      <button id="connect" type="button">Connect Arduino</button>
+      <!-- Show the current pen state and allow it to be toggled. -->
+      <button id="pen-toggle" type="button" aria-pressed="true">Pen down</button>
+      <!-- Start with black selected. -->
+      <button type="button" data-color="#000000" aria-pressed="true">Black</button>
+      <!-- Offer blue ink. -->
+      <button type="button" data-color="#155dcc" aria-pressed="false">Blue</button>
+      <!-- Offer red ink. -->
+      <button type="button" data-color="#cc2222" aria-pressed="false">Red</button>
+      <!-- Erase only the drawing layer. -->
+      <button id="clear" type="button">Clear</button>
+    <!-- Finish the drawing controls. -->
+    </div>
+    <!-- Show connection errors only when one occurs. -->
+    <p id="connection-status" class="status" role="alert" hidden></p>
+    <!-- Provide a home for the fixed-size p5 canvas. -->
+    <div id="canvas-holder" aria-label="640 by 400 joystick drawing canvas"></div>
+  <!-- Finish the project content. -->
+  </main>
+<!-- Finish the visible page. -->
+</body>
+<!-- Finish the document. -->
+</html>

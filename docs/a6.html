@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A6: Talking to the Web!</title>
+    <link href="style.css" rel="stylesheet" type="text/css" />
+  </head>
+  <body class="writeup">
+    <h1>A6: Talking to the Web!</h1>
+    <h2>Project Overview</h2>
+    <p>I made a sketchpad where I can draw with a joystick, lift the pen with either the joystick or a webpage button, and use buttons to change colors or clear the canvas. The blue LED turns on when the pen is down and off when it is up.</p>
+
+    <h2>1. Schematic</h2>
+    <figure>
+      <img class="schematic" src="images/a6_schematic.jpg" width="1090" height="551" alt="Handwritten schematic connecting a joystick to Arduino 5V, A0, A1, D2, and ground, with D5 driving a blue LED through a 220 ohm resistor" />
+      <figcaption>Figure 1. My joystick and LED schematic. D5 connects through a 220 Ω resistor to the blue LED anode; the cathode returns to the shared ground.</figcaption>
+    </figure>
+    <p>The joystick's +5V connects to Arduino 5V, GND to GND, VRx to A0, VRy to A1, and SW to D2. X and Y are two separate analog inputs that control horizontal and vertical pen movement.</p>
+    <p>SW is an additional digital input. The firmware uses <code>INPUT_PULLUP</code>, so the button reads HIGH (1) when released and LOW (0) when pressed. The joystick and LED share Arduino ground. USB supplies power and carries serial data between the Arduino and computer.</p>
+
+    <h2>2. Circuit</h2>
+    <figure>
+      <img class="circuit-photo" src="images/a6_circuit.jpg" width="1280" height="1707" alt="Arduino Uno connected by USB beside a joystick module and a breadboard with a blue LED and resistor" />
+      <figcaption>Figure 2. My circuit with the Arduino Uno, joystick, blue LED, and 220 Ω resistor.</figcaption>
+    </figure>
+    <p>The code uses A0, A1, D2, and D5, matching my schematic. The overlapping wires in the photo make some connections hard to see, including the joystick pin connections, LED polarity, and shared ground. The schematic shows how they should connect.</p>
+
+    <h2>3. Calculations and Code Values</h2>
+    <p>I used a 220 Ω resistor to limit the current through the blue LED. With an assumed LED forward voltage of 3.0 V and an output of about 5 V, <code>I ≈ (5 V − 3.0 V) / 220 Ω ≈ 0.0091 A ≈ 9.1 mA</code>. This is an estimate; I did not measure the forward voltage or current.</p>
+    <p>The Uno reads the joystick with a 10-bit ADC, giving values from 0 to 1023. Using the default reference of about 5 V, <code>reading ≈ (input voltage / 5 V) × 1023</code>. At 2.5 V, the reading is about 512. The actual center can be a little different for each joystick.</p>
+    <p>I used 512 as the center for both joystick axes and added a dead zone of ±80. Readings from 432 to 592 leave the pen still, which helps keep small changes near the center from moving it.</p>
+    <p>Outside that range, pushing the joystick farther makes the pen move faster. Each axis can move up to 4 pixels per reading: 0 gives −4 pixels and 1023 gives +4 pixels. The Arduino sends a reading every 50 ms, or about 20 times per second, so holding the stick all the way to one side moves the pen about 80 pixels per second.</p>
+    <p>For the joystick button, I used a 75 ms debounce time. The code waits for the button reading to stay the same before accepting a press. Since readings arrive every 50 ms, this usually takes about 100 ms after the first changed reading. Holding the button only toggles the pen once.</p>
+    <p>The canvas is 640 × 400 pixels. The pen starts in the middle at (320, 200), with black ink and drawing turned on, and stays inside the canvas. When the pen is down, the webpage sends the raw byte 255 to turn the LED fully on. When it is up, it sends 0 to turn it off.</p>
+
+    <h2>4. Firmware and Webpage Code</h2>
+    <p>The Arduino sends four numbers at 9600 baud: <code>x,y,button,brightness</code>, followed by a newline. For example, <code>512,508,1,0</code> means the joystick is near the center, the button is released, and the LED is off. The last number is the LED value the Arduino received. The webpage checks each complete line before using the readings to move the pen.</p>
+    <p>Clicking the webpage pen button sends a command back to the Arduino using <code>port.write([value])</code>. Both this button and the joystick button call <code>setPenState()</code>, which changes the pen state, updates the button label, and sends the LED value. The page also sends the value when it connects and after the first sensor reading, in case connecting reset the Arduino.</p>
+    <h3>Arduino firmware</h3>
+    <p><a href="HCDE439_A6.ino">Download HCDE439_A6.ino</a></p>
+    <pre><code>// Store the pin connected to the joystick&#x27;s horizontal axis.
+const int xPin = A0;
+
+// Store the pin connected to the joystick&#x27;s vertical axis.
+const int yPin = A1;
+
+// Store the pin connected to the joystick button.
+const int buttonPin = 2;
+
+// Store the PWM pin connected to the LED.
+const int ledPin = 5;
+
+// Start with the LED off.
+int brightness = 0;
+
+// Store when the previous sensor readings were sent.
+unsigned long lastSend = 0;
+
+// Run the initial setup once.
+void setup() {
+  // Start serial communication at the same speed as the webpage.
+  Serial.begin(9600);
+
+  // Use the internal pull-up resistor for the joystick button.
+  pinMode(buttonPin, INPUT_PULLUP);
+
+  // Set the LED pin as an output.
+  pinMode(ledPin, OUTPUT);
+
+  // Keep the LED off at startup.
+  analogWrite(ledPin, brightness);
+}
+
+// Repeat the communication tasks.
+void loop() {
+  // Read all brightness commands waiting from the webpage.
+  while (Serial.available() &gt; 0) {
+    // Read one byte with a value from 0 to 255.
+    brightness = Serial.read();
+
+    // Apply the received brightness to the LED.
+    analogWrite(ledPin, brightness);
+  }
+
+  // Send sensor readings every 50 milliseconds.
+  if (millis() - lastSend &gt;= 50) {
+    // Record the time of this transmission.
+    lastSend = millis();
+
+    // Send the horizontal joystick reading.
+    Serial.print(analogRead(xPin));
+
+    // Separate the values with a comma.
+    Serial.print(&quot;,&quot;);
+
+    // Send the vertical joystick reading.
+    Serial.print(analogRead(yPin));
+
+    // Separate the values with a comma.
+    Serial.print(&quot;,&quot;);
+
+    // Send the joystick button state.
+    Serial.print(digitalRead(buttonPin));
+
+    // Separate the values with a comma.
+    Serial.print(&quot;,&quot;);
+
+    // Send the LED brightness and finish the line.
+    Serial.println(brightness);
+  }
+}</code></pre>
+    <h3>p5.js webpage</h3>
+    <p><code>setup()</code> creates the canvas, controls, and serial wrapper. <code>draw()</code> reads complete reports and shows the saved drawing with a temporary cursor. Ink stays on a separate <code>createGraphics()</code> layer, so the cursor leaves no marks when the pen is up.</p>
+    <p>The page uses p5.js and <code>@gohai/p5.webserial</code>. Only incoming samples move the pen; missing samples cannot keep it moving. Buffered readings are discarded after an animation pause longer than 250 ms. Disconnecting keeps the drawing visible, and Clear erases only the ink.</p>
+    <p><a href="a6-sketchpad/index.js">View the actual JavaScript source</a> · <a href="a6-sketchpad/index.html">View the sketchpad page</a></p>
+    <details>
+      <summary>Show the full commented JavaScript</summary>
+      <pre><code>// Match the Arduino&#x27;s serial speed.
+const BAUD_RATE = 9600;
+// Start with the joystick&#x27;s expected center; adjust after hardware testing.
+const JOYSTICK_CENTER = 512;
+// Ignore small variations around the center.
+const DEAD_ZONE = 80;
+// Limit each axis to four pixels per sensor sample.
+const MAX_MOVEMENT = 4;
+// Require a button state to remain unchanged for this many milliseconds.
+const DEBOUNCE_MS = 75;
+// Report missing data and discard backlogs after a long animation pause.
+const STALE_MS = 250;
+// Store the serial connection wrapper.
+let port;
+// Keep ink separate from the temporary cursor.
+let drawingLayer;
+// Start the pen in the canvas center.
+let penX = 320, penY = 200;
+// Begin with drawing enabled.
+let penDown = true;
+// Begin with black ink.
+let penColor = &quot;#000000&quot;;
+// Track connection transitions separately from the library&#x27;s open state.
+let connected = false, connecting = false, disconnecting = false;
+// Track the time a selected port began opening.
+let connectStarted = 0;
+// Track when a valid sensor line last arrived.
+let lastReading = -Infinity;
+// Track the previous draw call to avoid replaying old buffered movement.
+let lastFrame = 0;
+// Start with the button released.
+let stableButton = 1, candidateButton = 1;
+// Record when a possible button change started.
+let buttonChangedAt = 0;
+// Store the connection button and status label.
+let connectButton, connectionStatus;
+// Store the shared pen-state control.
+let penButton;
+// Resend the LED state after the first report in case opening reset the Arduino.
+let ledNeedsSync = false;
+
+// Create the canvas, drawing layer, and HTML controls.
+function setup() {
+  // Create a fixed-size drawing area.
+  const canvas = createCanvas(640, 400);
+  // Place the canvas beside the controls.
+  canvas.parent(&quot;canvas-holder&quot;);
+  // Give the canvas an accessible description.
+  canvas.elt.setAttribute(&quot;aria-label&quot;, &quot;Joystick sketchpad with a circular pen cursor&quot;);
+  // Create a persistent offscreen surface for ink.
+  drawingLayer = createGraphics(640, 400);
+  // Initialize that surface to white.
+  clearDrawing();
+  // Find the connection button.
+  connectButton = document.getElementById(&quot;connect&quot;);
+  // Find the connection status label.
+  connectionStatus = document.getElementById(&quot;connection-status&quot;);
+  // Find the pen-state button.
+  penButton = document.getElementById(&quot;pen-toggle&quot;);
+  // Connect only in response to a button click.
+  connectButton.addEventListener(&quot;click&quot;, toggleConnection);
+  // Erase ink when Clear is clicked.
+  document.getElementById(&quot;clear&quot;).addEventListener(&quot;click&quot;, clearDrawing);
+  // Use the shared pen-state function for webpage clicks.
+  penButton.addEventListener(&quot;click&quot;, function () {
+    // Toggle drawing and send the matching LED command.
+    setPenState(!penDown);
+  // Finish the pen button handler.
+  });
+  // Attach a handler to each pen color choice.
+  document.querySelectorAll(&quot;[data-color]&quot;).forEach(function (button) {
+    // Select this button&#x27;s ink when clicked.
+    button.addEventListener(&quot;click&quot;, function () {
+      // Store the chosen color for subsequent lines.
+      penColor = button.dataset.color;
+      // Update every button&#x27;s selected state.
+      document.querySelectorAll(&quot;[data-color]&quot;).forEach(function (choice) {
+        // Identify the selected button for visual and screen reader feedback.
+        choice.setAttribute(&quot;aria-pressed&quot;, String(choice === button));
+      // Finish updating the color choices.
+      });
+    // Finish this color button&#x27;s click handler.
+    });
+  // Finish attaching color handlers.
+  });
+  // Disable connection if Web Serial or its extension is unavailable.
+  if (!navigator.serial || typeof createSerial !== &quot;function&quot;) {
+    // Explain how to get serial support.
+    showConnectionError(&quot;Serial unavailable. Use Live Server in Chrome or Edge and check the library loads.&quot;);
+    // Keep drawing controls available but disable connection.
+    connectButton.disabled = true;
+    // Finish setup without trying to create a serial wrapper.
+    return;
+  }
+  // Create the serial wrapper without requesting a port.
+  port = createSerial();
+}
+
+// Refresh serial input and draw the persistent ink plus a temporary cursor.
+function draw() {
+  // Read serial samples only while the port is available.
+  checkSerial();
+  // Paint the saved drawing on each animation frame.
+  image(drawingLayer, 0, 0);
+  // Use a dark outline so the cursor is visible over white paper.
+  stroke(80);
+  // Draw a thin cursor outline.
+  strokeWeight(1);
+  // Fill the cursor with ink color when down, or white when up.
+  fill(penDown ? penColor : &quot;#ffffff&quot;);
+  // Draw the cursor only on the main canvas, leaving the ink layer untouched.
+  circle(penX, penY, 9);
+  // Remember this frame&#x27;s time for backlog handling.
+  lastFrame = millis();
+}
+
+// Let the user select a port or close the current connection.
+async function toggleConnection() {
+  // Handle a request to disconnect an open port.
+  if (connected) {
+    // Stop applying samples immediately while the library closes asynchronously.
+    disconnecting = true;
+    // Disable the button until closing finishes.
+    connectButton.disabled = true;
+    // Clear any previous connection failure.
+    showConnectionError(&quot;&quot;);
+    // Ask the serial library to release the port.
+    port.close();
+    // Skip the connection path.
+    return;
+  }
+  // Prevent duplicate picker requests.
+  connecting = true;
+  // Disable the button while selecting or opening a port.
+  connectButton.disabled = true;
+  // Clear any previous failure before retrying.
+  showConnectionError(&quot;&quot;);
+  // Catch picker cancellation and permission errors directly.
+  try {
+    // Request permission inside this click handler, never at page load.
+    const selectedPort = await navigator.serial.requestPort();
+    // Create a fresh wrapper so reconnecting never reuses buffered input.
+    port = createSerial();
+    // Record the opening time because this library&#x27;s open() does not return a promise.
+    connectStarted = millis();
+    // Open the selected port at the firmware&#x27;s baud rate.
+    port.open(selectedPort, BAUD_RATE);
+  // Handle a cancelled picker or blocked permission.
+  } catch (error) {
+    // Restore the disconnected controls with a short explanation.
+    finishDisconnect(error.name === &quot;NotFoundError&quot; ? &quot;Connection cancelled.&quot; : &quot;Cannot connect. Check Arduino and serial permissions.&quot;);
+  }
+}
+
+// Poll the library and consume only complete sensor lines.
+function checkSerial() {
+  // Skip serial work when unsupported.
+  if (!port) return;
+  // Check the library&#x27;s current port state.
+  const isOpen = port.opened();
+  // Detect a newly opened port.
+  if (connecting &amp;&amp; isOpen) {
+    // Mark connection setup complete.
+    connecting = false;
+    // Enable sensor processing.
+    connected = true;
+    // Reset the button to its released state.
+    resetButton();
+    // Wait for a new report from this connection.
+    lastReading = -Infinity;
+    // Enable the disconnect action.
+    connectButton.disabled = false;
+    // Label the button with its new action.
+    connectButton.textContent = &quot;Disconnect&quot;;
+    // Hide any previous connection error.
+    showConnectionError(&quot;&quot;);
+    // Restore the LED again after the board finishes any automatic reset.
+    ledNeedsSync = true;
+    // Send the current pen state as soon as the serial port is ready.
+    setPenState(penDown);
+  }
+  // Detect an opening failure after the port picker has finished.
+  if (connecting &amp;&amp; connectStarted &gt; 0 &amp;&amp; millis() - connectStarted &gt; 5000) {
+    // Explain a common cause of failure.
+    finishDisconnect(&quot;Cannot open port. Close Serial Monitor/Plotter and try again.&quot;);
+  }
+  // Detect either a requested close or an unplugged board.
+  if (connected &amp;&amp; !isOpen) {
+    // Keep the drawing and restore the Connect button.
+    finishDisconnect(disconnecting ? &quot;&quot; : &quot;Arduino disconnected. Reconnect to continue.&quot;);
+  }
+  // Do not consume movement when disconnected or closing.
+  if (!connected || disconnecting) return;
+  // Avoid replaying old movement after a background tab or long pause.
+  if (millis() - lastFrame &gt; STALE_MS) {
+    // Discard buffered data and wait for new samples.
+    port.clear();
+    // Require a fresh debounce sequence after a pause.
+    resetButton();
+  }
+  // Get the first complete newline-terminated line, or an empty string.
+  let line = port.readUntil(&quot;\n&quot;);
+  // Process all complete lines already in the serial buffer.
+  while (line !== &quot;&quot;) {
+    // Validate the line before applying movement or button state.
+    useSensorLine(line);
+    // Leave incomplete trailing data in the library buffer.
+    line = port.readUntil(&quot;\n&quot;);
+  }
+
+}
+
+// Validate and apply one x,y,button,brightness report.
+function useSensorLine(line) {
+  // Accept exactly four unsigned integer fields, with optional surrounding whitespace.
+  if (!/^\s*\d{1,4},\d{1,4},[01],\d{1,3}\s*$/.test(line)) return;
+  // Convert the checked fields into numbers.
+  const values = line.trim().split(&quot;,&quot;).map(Number);
+  // Reject sensor or brightness values outside the firmware&#x27;s ranges.
+  if (values[0] &gt; 1023 || values[1] &gt; 1023 || values[3] &gt; 255) return;
+  // Restart button debouncing if fresh data has been interrupted.
+  if (millis() - lastReading &gt; STALE_MS) resetButton();
+  // Record arrival of this valid sample.
+  lastReading = millis();
+  // Restore the LED after a possible board reset on connection.
+  if (ledNeedsSync) {
+    // Send only once after the first valid report.
+    ledNeedsSync = false;
+    // Apply the current state even if Arduino restarted with its LED off.
+    sendPenLed();
+  }
+  // Process a debounced button transition before drawing this sample.
+  updateButton(values[2]);
+  // Remember the starting position for this line segment.
+  const oldX = penX, oldY = penY;
+  // Move horizontally and clamp to the visible canvas pixels.
+  penX = constrain(penX + axisMovement(values[0]), 0, width - 1);
+  // Move vertically using the same relative mapping.
+  penY = constrain(penY + axisMovement(values[1]), 0, height - 1);
+  // Add ink only when the pen is down and actually moved.
+  if (penDown &amp;&amp; (penX !== oldX || penY !== oldY)) {
+    // Use the selected ink color.
+    drawingLayer.stroke(penColor);
+    // Use a simple two-pixel pen.
+    drawingLayer.strokeWeight(2);
+    // Save the new segment on the persistent layer.
+    drawingLayer.line(oldX, oldY, penX, penY);
+  }
+}
+
+// Convert an axis reading into movement outside the dead zone.
+function axisMovement(reading) {
+  // Measure deflection from the configurable center.
+  const offset = reading - JOYSTICK_CENTER;
+  // Leave the pen still inside the inclusive dead zone.
+  if (Math.abs(offset) &lt;= DEAD_ZONE) return 0;
+  // Use the full available range on each side of the center.
+  const range = offset &lt; 0 ? JOYSTICK_CENTER : 1023 - JOYSTICK_CENTER;
+  // Scale from zero at the dead zone to the maximum at the endpoint.
+  return Math.sign(offset) * MAX_MOVEMENT * (Math.abs(offset) - DEAD_ZONE) / (range - DEAD_ZONE);
+}
+
+// Toggle only when a newly pressed state survives the debounce interval.
+function updateButton(reading) {
+  // Start timing whenever the raw button state changes.
+  if (reading !== candidateButton) {
+    // Remember the new possible state.
+    candidateButton = reading;
+    // Record when this uninterrupted state began.
+    buttonChangedAt = millis();
+  }
+  // Accept a change only after repeated stable readings.
+  if (candidateButton !== stableButton &amp;&amp; millis() - buttonChangedAt &gt;= DEBOUNCE_MS) {
+    // Store the debounced state, including releases.
+    stableButton = candidateButton;
+    // Toggle only on the released-to-pressed transition.
+    if (stableButton === 0) {
+      // Share the webpage button&#x27;s state update and LED command.
+      setPenState(!penDown);
+    }
+  }
+}
+
+// Reset debounce tracking when a connection or data stream starts again.
+function resetButton() {
+  // Treat the button as initially released.
+  stableButton = 1;
+  // Require a new stable press before toggling.
+  candidateButton = 1;
+  // Restart the debounce clock.
+  buttonChangedAt = millis();
+}
+
+// Erase saved ink while preserving the current pen position and settings.
+function clearDrawing() {
+  // Replace all ink with white paper.
+  drawingLayer.background(255);
+}
+
+// Keep the webpage control, drawing state, and physical LED synchronized.
+function setPenState(isDown) {
+  // Store the drawing state used by movement and the cursor.
+  penDown = isDown;
+  // Show the current state on the button.
+  penButton.textContent = penDown ? &quot;Pen down&quot; : &quot;Pen up&quot;;
+  // Expose the toggle state to screen readers.
+  penButton.setAttribute(&quot;aria-pressed&quot;, String(penDown));
+  // Send the matching LED command when connected.
+  sendPenLed();
+}
+
+// Send the pen&#x27;s on/off state as exactly one raw byte.
+async function sendPenLed() {
+  // Use full brightness for pen down and zero for pen up.
+  const value = penDown ? 255 : 0;
+  // Write only while connected and ready.
+  if (!connected || disconnecting || !port.opened()) return;
+  // Catch asynchronous serial write errors.
+  try {
+    // Send a raw byte array rather than text digits or a newline.
+    await port.write([value]);
+  // Report write failures visibly.
+  } catch (error) {
+    // Keep the drawing while explaining the failed hardware update.
+    finishDisconnect(&quot;Serial write failed. Reconnect Arduino.&quot;);
+    // Ask the library to release the failed connection.
+    port.close();
+  }
+}
+
+// Restore disconnected controls without erasing ink or moving the pen.
+function finishDisconnect(message) {
+  // Stop sensor processing.
+  connected = false;
+  // End any pending connection attempt.
+  connecting = false;
+  // End any pending close.
+  disconnecting = false;
+  // Clear the opening timeout.
+  connectStarted = 0;
+  // Forget freshness from the previous session.
+  lastReading = -Infinity;
+  // Reset button tracking for the next connection.
+  resetButton();
+  // Restore the button label.
+  connectButton.textContent = &quot;Connect Arduino&quot;;
+  // Allow a new connection attempt.
+  connectButton.disabled = false;
+  // Discard pending LED synchronization for this connection.
+  ledNeedsSync = false;
+  // Show failures while keeping routine disconnections quiet.
+  showConnectionError(message);
+}
+
+// Reserve visible status text for connection failures.
+function showConnectionError(message) {
+  // Put the short error message in the alert area.
+  connectionStatus.textContent = message;
+  // Remove the empty alert from the compact layout.
+  connectionStatus.hidden = message === &quot;&quot;;
+}</code></pre>
+    </details>
+
+    <h2>5. Operation</h2>
+    <figure>
+      <video controls playsinline preload="metadata" width="720" height="1280" aria-label="Joystick Sketchpad operation demonstration">
+        <source src="images/a6_demo.mp4" type="video/mp4" />
+        Your browser cannot play this video. <a href="images/a6_demo.mp4">Download the MP4</a>.
+      </video>
+      <figcaption>Figure 3. My 38-second demonstration shows joystick movement creating lines, changes in drawing color, and the blue LED switching on and off with the pen state.</figcaption>
+    </figure>
+    <p>The video shows me drawing with the joystick and the LED turning on and off. It does not clearly show a mouse click on the webpage pen button changing the LED. That part still needs a hardware check; it passed the browser test with simulated serial data.</p>
+    <p><strong><a href="a6-sketchpad/index.html">Open Sketchpad</a></strong> · <a href="a6-sketchpad/index.js">JavaScript source</a></p>
+    <p>Use desktop Chrome or Edge, connect Arduino over USB, and close Arduino Serial Monitor before clicking Connect Arduino.</p>
+
+    <h2>6. AI Use</h2>
+    <p>I used Codex to help build the webpage, debug the code, and revise my wording.</p>
+    <p><a href="index.html">Back to the homepage</a></p>
+  </body>
+</html>

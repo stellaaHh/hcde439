@@ -134,13 +134,22 @@ void loop() {
 
     <h3>Question 2: Proposed DC motor circuit</h3>
     <figure>
-      <img class="schematic" src="images/a5_q2.jpg" alt="Hand-drawn proposed circuit with a 6 V motor, IRLZ44N low-side switch, flyback diode, and two capacitors across the supply rails" />
+      <img class="schematic" src="images/a5_q2.jpg" alt="Hand-drawn DC motor circuit with Arduino D5 connected to the MOSFET gate, an external power supply, a flyback diode across the motor, and shared ground" />
       <figcaption>
-        Figure 4. Proposed circuit: the 100 µF electrolytic capacitor has its positive lead on +6 V and negative lead on common ground; the 100 nF ceramic capacitor is also across +6 V and ground. The diode cathode connects toward +6 V.
+        Figure 4. Arduino D5 controls the MOSFET gate. The motor connects between the external supply positive and the drain, and the source connects to common ground. The flyback diode is across the motor, with its cathode toward supply positive. Arduino GND and the supply negative share the same ground.
       </figcaption>
     </figure>
     <p>
-      In this proposed circuit, the motor is between +6 V and the MOSFET drain, with the source at common ground. The flyback diode is across the motor, with its cathode toward +6 V. The 100 µF electrolytic and 100 nF ceramic capacitors are both across +6 V and common ground.
+      I would first look up a DC motor datasheet, such as the <a href="https://www.farnell.com/datasheets/1863913.pdf?utm_source=chatgpt.com">Adafruit 711</a>, to find its rated voltage and stall current. This information would help me choose an appropriate external power supply.
+    </p>
+    <p>
+      Next, I would check the <a href="https://www.infineon.com/part/IRLZ44N?utm_source=chatgpt.com">IRLZ44N MOSFET datasheet</a> to make sure it can handle the motor's voltage and current. I would also check its on-resistance at a gate voltage compatible with the <a href="https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf?utm_source=chatgpt.com">Arduino Uno</a>.
+    </p>
+    <p>
+      For the flyback diode, I would look at the <a href="https://www.vishay.com/docs/88525/1n5817.pdf?utm_source=chatgpt.com">1N5819 datasheet</a> and check its forward current and reverse voltage ratings.
+    </p>
+    <p>
+      To build the circuit, I would connect the motor between the external power supply and the MOSFET's drain. The source would connect to ground, and the gate would be controlled by an Arduino PWM pin. I would connect the flyback diode in parallel with the motor, with its cathode facing the positive power supply. The Arduino and external power supply would share a common ground.
     </p>
     <h3>Question 3: Two-motor L293D control</h3>
     <figure>
